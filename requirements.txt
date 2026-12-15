@@ -1,0 +1,8 @@
+PyQt5
+PyMuPDF
+pypdf
+Pillow
+pytesseract
+opencv-python
+numpy
+pdf2image
