@@ -1,35 +1,17 @@
--------# For standalone tool (onedir mode)----------
-pyinstaller --noconfirm --clean --onedir --windowed --name "PDF_Utility_Tool" --icon "utility_files/pdf_utility_tool.ico" --add-data "utility_files;utility_files" --hidden-import PIL  pdf_utility_tool_v3.2.1.py
+# PDF Utility Tool v4.0.0 - common commands
 
-pyinstaller --onedir --windowed --name "pdf_utility_tool" --icon "utility_files/pdf_utility_tool.ico" --add-data "utility_files/pdf_utility_tool.ico:utility_files" --hidden-import PIL  pdf_utility_tool.py
+# Run from source
+python pdf_utility_tool_v4.0.0.py
 
-pyinstaller --onedir --windowed --name "XMLTransformer_v54" --icon "utility_files/jats2sbap.ico" --add-data "utility_files/DTD:DTD" --add-data "utility_files/jats2sbap.ico:utility_files" --hidden-import lxml --hidden-import openpyxl --hidden-import PIL XMLTransformer_v54.py
+# Run the test suite (126 tests)
+python -m pytest tests/ -q
 
-pyinstaller --onedir --windowed --name "JATS2Springer_v42" --icon "utility_files/jats2sbap.ico" --add-data "utility_files/DTD:DTD" --add-data "utility_files/jats2sbap.ico:utility_files" --hidden-import lxml --hidden-import openpyxl --hidden-import PIL JATStoSpringerXMLTransformer_v42.py
+# Build a Windows distributable with PyInstaller
+pyinstaller pdf_utility_tool.spec
 
-pyinstaller --onedir --windowed --name "JATS2Springer_v41" --icon "utility_files/jats2sbap.ico" --add-data "utility_files/DTD:DTD" --add-data "utility_files/jats2sbap.ico:utility_files" --hidden-import lxml --hidden-import openpyxl --hidden-import PIL JATStoSpringerXMLTransformer_v41.py
-----------------------------------------------------
-====================================================
-# For standalone tool (onedir mode)
-pyinstaller --onedir --windowed \
-    --name "JATS2Springer_v14" \
-    --icon "utility_files/jats2sbap.ico" \
-    --add-data "utility_files/DTD:DTD" \
-    --add-data "utility_files/jats2sbap.ico:utility_files" \
-    --hidden-import lxml \
-    --hidden-import openpyxl \
-    --hidden-import PIL \
-    JATStoSpringerXMLTransformer_v14.py
+# Compile the installer with Inno Setup (after the build above)
+ISCC pdf_utility_tool_v4.iss
 
-# For integration into Multi_Utility_Tool
-pyinstaller --onedir --windowed \
-    --name "Multi_Utility_Tool" \
-    --icon "logo.ico" \
-    --add-data "utility_files:utility_files" \
-    --add-data "app_core:app_core" \
-    --hidden-import lxml \
-    --hidden-import openpyxl \
-    --hidden-import PIL \
-    Multi_Utility_Tool_v9.2.1.py
-----------------------------------------------------
-====================================================
+# Optional OCR engines (installed on demand)
+pip install paddleocr paddlepaddle     # PaddleOCR engine
+pip install pix2text                   # Pix2Text engine
