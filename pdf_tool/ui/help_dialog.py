@@ -42,6 +42,8 @@ file is never modified.</p>
 <strong>Ctrl+Enter</strong> runs Process &middot;
 <strong>Ctrl+O</strong> opens an input PDF &middot;
 <strong>Alt+1..9</strong> jump to the first nine tools &middot;
+<strong>F9</strong> collapses the tools sidebar &middot;
+<strong>F10</strong> collapses the PDF preview &middot;
 <strong>F1</strong> opens this help.
 You can also drag &amp; drop files onto the window.</p>
 
@@ -53,7 +55,19 @@ blue badge.</p>
 <tr><th align="left">Key</th><th align="left">Action</th></tr>
 <tr><td><b>Ctrl+Enter</b></td><td>Process (run the current tool)</td></tr>
 <tr><td><b>Alt+1 ... Alt+9</b><br><b>Ctrl+Alt+1 ... Ctrl+Alt+9</b></td>
-    <td>Jump to a tool (18 tools; also listed in the sidebar tooltips)</td></tr>
+    <td>Jump to a tool (19 tools; also listed in the sidebar tooltips)</td></tr>
+<tr><td><b>F9</b> / <b>F10</b></td>
+    <td>Collapse or expand the tools sidebar / the PDF preview</td></tr>
+<tr><td><b>PageUp / PageDown</b></td>
+    <td>Preview: previous / next page</td></tr>
+<tr><td><b>F3 / Shift+F3</b></td>
+    <td>Preview: next / previous search match</td></tr>
+<tr><td><b>Ctrl+0</b> / <b>Ctrl+/</b></td>
+    <td>Preview: fit page / fit width</td></tr>
+<tr><td><b>Ctrl+= / Ctrl+-</b></td>
+    <td>Preview: zoom in / out</td></tr>
+<tr><td><b>Ctrl+F</b></td>
+    <td>Preview: find in document</td></tr>
 <tr><td><b>Ctrl+O</b></td><td>Open an input PDF</td></tr>
 <tr><td><b>Ctrl+B</b></td><td>Browse for the input file</td></tr>
 <tr><td><b>Ctrl+Shift+S</b></td><td>Choose the output location</td></tr>
@@ -82,10 +96,16 @@ detection, 9 anchor positions, CropBox / Trim+Bleed+Art / MediaBox targets
 and a live size preview.</li>
 <li><strong>Rotate / Delete / Reorder / Insert</strong> - page organisation
 with specs like <code>1,3,5-7</code>.</li>
-<li><strong>Page Labels (Renumber)</strong> - per-range prefix, style and start
-number, plus <em>Label After #</em>: number the pages <em>after</em> a range
-continuing from any value (e.g. pages 1-10 as <code>i..x</code>, pages 11-100
-as <code>560..649</code>). Live preview included.</li>
+<li><strong>Page Labels (Renumber)</strong> - Acrobat-style: a big
+<em>Numbering</em> editor (label style, prefix, starting number, extend from
+preceding section, only-change-listed-ranges, <em>Label After #</em> and after
+style) drives the selected range in the table. Number the pages <em>after</em>
+a range continuing from any value (e.g. pages 1-10 as <code>i..x</code>,
+pages 11-100 as <code>560..649</code>). Live sample line and preview.</li>
+<li><strong>Set Page Boxes</strong> - Acrobat's Set Page Boxes: unit-aware
+margin controls with constrain proportions and remove-white-margins, change
+page size (fixed presets / custom with centre and offsets), page range and
+even/odd filtering.</li>
 <li><strong>Watermark</strong> - text watermarks with size, colour, opacity,
 rotation and position.</li>
 <li><strong>PDF to DOCX</strong> - structured Word output: headings, paragraphs,
@@ -129,6 +149,10 @@ pages 1-10 become <code>i..x</code> and pages 11-100 become
 <li>Page specs accept <code>all</code> or comma lists like <code>1,3,5-7</code>.</li>
 <li>Use <em>Preview Labels</em> in the renumber tool to sanity-check rules.</li>
 <li>Themes: <em>View &rarr; Theme</em> (Default / Dark / Light).</li>
+<li>The right-hand <em>PDF preview</em> follows the selected tool's input
+file - search, zoom and page navigation are all keyboard-driven.</li>
+<li>Press <b>F9</b> / <b>F10</b> to hide the sidebar or the preview for a
+full-width workspace.</li>
 <li>OCR language selection defaults to <em>auto-detect</em> - it reads the
 document's text (and scanned-page scripts) and handles any mix of
 languages; uncheck it in the OCR settings to pick languages manually.</li>
@@ -142,7 +166,10 @@ ABOUT_HTML = f"""
 <p><strong>Version:</strong> {__version__}<br>
 <strong>Developer:</strong> {DEVELOPER}<br>
 <strong>Release date:</strong> {RELEASE_DATE}</p>
-<p>Version 4.1.0 builds on the 4.0 redesign with dedicated keyboard
+<p>Version 4.2.0 adds the Acrobat-style Set Page Boxes tool, a live
+document preview pane with search, collapsible panels and the rebuilt
+page-labels Numbering editor on top of the 4.1 keyboard-shortcut redesign.
+It builds on the 4.0 redesign with dedicated keyboard
 shortcuts for every tool and action (shown in tooltips), automatic OCR
 language detection for any mix of languages, and fidelity upgrades to the
 DOCX/HTML5 converters: original fonts, small-caps, super/subscripts,

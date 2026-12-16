@@ -1,12 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec for PDF Utility Tool v4.1.0
+# PyInstaller spec for PDF Utility Tool v4.2.0
 # Build:  pyinstaller pdf_utility_tool.spec
 # Output: ./dist/pdf_utility_tool/pdf_utility_tool(.exe) + _internal/
 
 block_cipher = None
 
 a = Analysis(
-    ['pdf_utility_tool_v4.1.0.py'],
+    ['pdf_utility_tool_v4.2.0.py'],
     pathex=[],
     binaries=[],
     datas=[

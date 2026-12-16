@@ -1,6 +1,6 @@
-"""PDF Utility Tool v4.1.0 - application entry point.
+"""PDF Utility Tool v4.2.0 - application entry point.
 
-Run from source:      python pdf_utility_tool_v4.1.0.py
+Run from source:      python pdf_utility_tool_v4.2.0.py
 Build (PyInstaller):  pyinstaller pdf_utility_tool.spec
 """
 

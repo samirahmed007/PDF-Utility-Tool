@@ -1,7 +1,7 @@
-# PDF Utility Tool v4.1.0 - common commands
+# PDF Utility Tool v4.2.0 - common commands
 
 # Run from source
-python pdf_utility_tool_v4.1.0.py
+python pdf_utility_tool_v4.2.0.py
 
 # Run the test suite (173 tests)
 QT_QPA_PLATFORM=offscreen python -m pytest tests/ -q

@@ -1,7 +1,9 @@
-# PDF Utility Tool v4.1.0
+# PDF Utility Tool v4.2.0
 
 A professional-grade desktop suite for organising, editing, converting and
-recognising PDF documents. Version 4.1.0 adds **dedicated keyboard shortcuts
+recognising PDF documents. Version 4.2.0 adds **Acrobat-grade Set Page Boxes, a live document
+preview pane with search, collapsible panels and a rebuilt page-labels
+Numbering editor**, on top of the dedicated keyboard shortcuts
 for every tool and action**, **automatic OCR language detection for any mix
 of languages**, and major **fidelity upgrades to the DOCX/HTML5 converters**
 (fonts, small-caps, super/subscripts, justification, indents, spacing,
@@ -100,7 +102,7 @@ pip install -r requirements.txt
 Run it:
 
 ```bash
-python pdf_utility_tool_v4.1.0.py
+python pdf_utility_tool_v4.2.0.py
 ```
 
 ### Optional OCR engines
@@ -135,7 +137,7 @@ justification, list nesting, OCR reading order)**, DOCX/HTML5 structure
 
 ```
 PDF-Utility-Tool/
-├── pdf_utility_tool_v4.1.0.py    # entry point
+├── pdf_utility_tool_v4.2.0.py    # entry point
 ├── pdf_tool/                     # application package
 │   ├── app.py                    # QApplication bootstrap
 │   ├── labels.py                 # page-label engine (renumber)
@@ -163,12 +165,28 @@ PDF-Utility-Tool/
 
 ```bash
 pyinstaller pdf_utility_tool.spec      # → dist/pdf_utility_tool/
-ISCC pdf_utility_tool_v4.iss           # → install_setup/PDF_Utility_Tool_v4.1.0_Setup.exe
+ISCC pdf_utility_tool_v4.iss           # → install_setup/PDF_Utility_Tool_v4.2.0_Setup.exe
 ```
 
 ---
 
 ## Changelog
+
+### 4.2.0 (2026-12-15)
+- **Set Page Boxes** (new tool, Ctrl+Alt+2): Acrobat-style margin controls with
+  unit conversion, constrain proportions, remove-white-margins, change page
+  size (fixed presets / custom with centre and offsets), page range and
+  even/odd filtering.
+- **Live PDF preview pane**: right-hand document viewer with thumbnails,
+  page navigation, zoom / fit modes, in-document search with hit highlighting
+  and keyboard shortcuts (PageUp/PageDown, F3, Ctrl+0, Ctrl+/, Ctrl+F).
+- **Collapsible panels**: tools sidebar (F9) and preview pane (F10) collapse
+  and expand; jump shortcuts reveal a hidden sidebar automatically.
+- **Page Labels rebuilt**: Acrobat-style big Numbering editor (label style,
+  prefix, starting number, extend from preceding section, only-change-listed
+  ranges, Label After # + after style) with a live sample line, driving the
+  selected range of the rules table.
+- Preview follows the active tool's input file automatically.
 
 ### 4.1.0 (2026-12-16)
 * **Dedicated shortcut for every UI function** — panel jump keys (Alt/Ctrl+Alt),

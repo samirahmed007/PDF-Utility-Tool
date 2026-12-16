@@ -26,6 +26,7 @@ from pdf_tool.operations import (  # noqa: E402
     set_metadata,
     split_pdf,
     watermark_text,
+    set_page_boxes,
 )
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -398,3 +399,123 @@ def test_page_count_report_csv(tmp_path):
 def test_report_no_pdfs_raises(tmp_path):
     with pytest.raises(ValueError, match="No PDF"):
         page_count_report(str(tmp_path), str(tmp_path / "r.txt"))
+
+
+# ---------------------------------------------------------------------------
+# Set Page Boxes (Acrobat-grade)
+# ---------------------------------------------------------------------------
+
+def _make_page_pdf(path, pages=1, w=612, h=792):
+    import pymupdf as fitz
+
+    doc = fitz.open()
+    for _ in range(pages):
+        page = doc.new_page(width=w, height=h)
+        page.insert_text((72, 72), "Hello boxes", fontsize=11)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def _read_box(path, name="cropbox", page=0):
+    from pypdf import PdfReader
+
+    r = PdfReader(path)
+    rect = getattr(r.pages[page], name.lower())
+    return [round(float(rect[i]), 2) for i in range(4)]
+
+
+def test_set_page_boxes_margins_mm(tmp_path):
+    src = _make_page_pdf(str(tmp_path / "a.pdf"))
+    out = str(tmp_path / "b.pdf")
+    # Letter page: inset 10mm left, 20mm right, 5mm top, 15mm bottom
+    res = set_page_boxes(src, out, unit="Millimeters (mm)", apply_to="CropBox",
+                         top=5, bottom=15, left=10, right=20)
+    box = _read_box(out, "cropbox")
+    f = 72 / 25.4
+    assert abs(box[0] - 10 * f) < 1.5
+    assert abs(box[2] - (612 - 20 * f)) < 1.5
+    assert abs(box[3] - (792 - 5 * f)) < 1.5
+    assert abs(box[1] - 15 * f) < 1.5
+    assert res["pages"] == 1
+    assert res["cropped_size"][0] > 0
+
+
+def test_set_page_boxes_rejects_empty_area(tmp_path):
+    src = _make_page_pdf(str(tmp_path / "a.pdf"))
+    with pytest.raises(ValueError, match="no page area"):
+        set_page_boxes(src, str(tmp_path / "x.pdf"), unit="Points (pt)",
+                       apply_to="CropBox", left=400, right=300)
+
+
+def test_set_page_boxes_fixed_size_centered(tmp_path):
+    src = _make_page_pdf(str(tmp_path / "a.pdf"), w=612, h=792)
+    out = str(tmp_path / "b.pdf")
+    set_page_boxes(src, out, unit="Points (pt)", apply_to="CropBox",
+                   page_size_mode="fixed", page_size_name="A4", center=True)
+    box = _read_box(out, "cropbox")
+    w, h = box[2] - box[0], box[3] - box[1]
+    assert abs(w - 595) < 1 and abs(h - 842) < 1
+    # centered on Letter
+    assert abs(box[0] - (612 - 595) / 2) < 1.5
+    assert abs(box[1] - (792 - 842) / 2) < 1.5   # negative: box taller than page
+
+
+def test_set_page_boxes_custom_in_inches(tmp_path):
+    src = _make_page_pdf(str(tmp_path / "a.pdf"))
+    out = str(tmp_path / "b.pdf")
+    set_page_boxes(src, out, unit="Inches (in)", apply_to="CropBox",
+                   page_size_mode="custom", custom_width=4, custom_height=6,
+                   center=True)
+    box = _read_box(out, "cropbox")
+    assert abs((box[2] - box[0]) - 288) < 1
+    assert abs((box[3] - box[1]) - 432) < 1
+
+
+def test_set_page_boxes_range_and_even_odd(tmp_path):
+    src = _make_page_pdf(str(tmp_path / "a.pdf"), pages=6)
+    out = str(tmp_path / "b.pdf")
+    res = set_page_boxes(src, out, unit="Points (pt)", apply_to="CropBox",
+                         left=20, page_range=(2, 5), even_odd="Even Pages")
+    assert res["pages"] == 2   # pages 2 and 4 only
+    assert _read_box(out, "cropbox", page=0) == [0, 0, 612, 792]  # page 1 untouched
+    box2 = _read_box(out, "cropbox", page=1)
+    assert box2[0] == 20      # page 2 changed
+    box3 = _read_box(out, "cropbox", page=2)
+    assert box3 == [0, 0, 612, 792]  # page 3 (odd) untouched
+
+
+def test_set_page_boxes_mediabox_resizes_page(tmp_path):
+    src = _make_page_pdf(str(tmp_path / "a.pdf"), w=612, h=792)
+    out = str(tmp_path / "b.pdf")
+    set_page_boxes(src, out, unit="Points (pt)", apply_to="MediaBox",
+                   page_size_mode="fixed", page_size_name="Letter",
+                   center=False)
+    box = _read_box(out, "mediabox")
+    assert abs((box[2] - box[0]) - 612) < 1
+    assert abs((box[3] - box[1]) - 792) < 1
+
+
+def test_set_page_boxes_remove_white_margins(tmp_path):
+    import pymupdf as fitz
+
+    doc = fitz.open()
+    page = doc.new_page(width=400, height=600)
+    page.insert_text((100, 200), "Ink here", fontsize=12)
+    src = str(tmp_path / "ink.pdf")
+    doc.save(src)
+    doc.close()
+    out = str(tmp_path / "ink_out.pdf")
+    res = set_page_boxes(src, out, unit="Points (pt)", apply_to="CropBox",
+                         remove_white_margins=True)
+    box = _read_box(out, "cropbox")
+    # content around (100, ~190..205) -> margins cut the blank area
+    assert box[0] >= 90 and box[0] <= 105
+    assert box[1] >= 150   # bottom margin raised toward text
+    assert res["pages"] == 1
+
+
+def test_set_page_boxes_invalid_unit(tmp_path):
+    src = _make_page_pdf(str(tmp_path / "a.pdf"))
+    with pytest.raises(ValueError, match="Unknown unit"):
+        set_page_boxes(src, str(tmp_path / "x.pdf"), unit="Furlongs")

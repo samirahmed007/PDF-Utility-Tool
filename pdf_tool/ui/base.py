@@ -87,6 +87,37 @@ class BasePanel(QWidget):
         self._build()
         self._insert_header()
         self._bind_row_shortcuts()
+        preview = getattr(main_window, "preview", None)
+        if preview is not None:
+            self._bind_preview(preview)
+
+    # -- preview sync ------------------------------------------------------
+    def _bind_preview(self, preview):
+        """Mirror this panel's input file into the document preview pane.
+
+        ``FileInputRow.fileChanged`` fires on every path change (typing,
+        Browse, drag & drop); ``preview.load`` ignores paths that do not
+        exist yet, so partial input simply clears the pane.
+        """
+        row = getattr(self, "input_row", None)
+        if row is not None:
+            row.fileChanged.connect(preview.load)
+        fl = getattr(self, "file_list", None)
+        if fl is not None:
+            fl.currentRowChanged.connect(lambda _: self._preview_from_list(preview))
+            fl.itemChanged.connect(lambda _: self._preview_from_list(preview))
+
+    def _preview_from_list(self, preview):
+        fl = getattr(self, "file_list", None)
+        if fl is None:
+            return
+        row = fl.currentRow()
+        if row < 0 and fl.count():
+            row = 0
+        if row >= 0:
+            preview.load(fl.item(row).text())
+        else:
+            preview.clear()
 
     # -- chrome ------------------------------------------------------------
     def _insert_header(self):

@@ -810,3 +810,259 @@ def page_count_report(
         "errors": errors,
         "output": output_path,
     }
+
+
+# --------------------------------------------------------------------------
+# Set Page Boxes (Adobe Acrobat "Set Page Boxes" dialog)
+# --------------------------------------------------------------------------
+
+#: Unit name -> points per unit
+BOX_UNIT_PT = {
+    "Points (pt)": 1.0,
+    "Millimeters (mm)": 72.0 / 25.4,
+    "Centimeters (cm)": 72.0 / 2.54,
+    "Inches (in)": 72.0,
+}
+
+#: Boxes, in Acrobat's "Apply to" order
+BOX_NAMES = ("MediaBox", "CropBox", "TrimBox", "BleedBox", "ArtBox")
+
+#: Acrobat page-size presets -> (width, height) in points
+PAGE_SIZE_PRESETS: dict[str, Optional[tuple[float, float]]] = {
+    "None": None,
+    "Letter": (612.0, 792.0),
+    "Legal": (612.0, 1008.0),
+    "Executive": (522.0, 756.0),
+    "Ledger": (792.0, 1224.0),
+    "Tabloid": (792.0, 1224.0),
+    "Screen": (800.0, 600.0),
+    "AnsiA": (720.0, 540.0),
+    "AnsiB": (792.0, 612.0),
+    "AnsiC": (1080.0, 810.0),
+    "AnsiD": (1584.0, 1224.0),
+    "AnsiE": (2340.0, 1800.0),
+    "A0": (2384.0, 3370.0),
+    "A1": (1684.0, 2384.0),
+    "A2": (1191.0, 1684.0),
+    "A3": (842.0, 1191.0),
+    "A4": (595.0, 842.0),
+    "A5": (420.0, 595.0),
+    "A6": (298.0, 420.0),
+}
+
+EVEN_ODD_CHOICES = ("Even and Odd Pages", "Even Pages", "Odd Pages")
+
+
+def _box_xyxy(page, name: str) -> list[float]:
+    rect = getattr(page, name.lower())
+    return [float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3])]
+
+
+def _set_box(page, name: str, xyxy: Sequence[float]) -> None:
+    page.__setattr__(name.lower(), RectangleObject(
+        [float(xyxy[0]), float(xyxy[1]), float(xyxy[2]), float(xyxy[3])]
+    ))
+
+
+def _select_targets(total: int, page_range, even_odd: str) -> list[int]:
+    """0-based page indices to modify."""
+    if page_range:
+        start, end = int(page_range[0]), int(page_range[1])
+        if start < 1 or end > total or start > end:
+            raise ValueError(f"Page range {start}-{end} invalid for {total} pages.")
+        idxs = list(range(start - 1, end))
+    else:
+        idxs = list(range(total))
+    if even_odd == "Even Pages":
+        idxs = [i for i in idxs if (i + 1) % 2 == 0]
+    elif even_odd == "Odd Pages":
+        idxs = [i for i in idxs if (i + 1) % 2 == 1]
+    if not idxs:
+        raise ValueError("The page range selects no pages.")
+    return idxs
+
+
+def compute_box_rect(
+    media: Sequence[float],
+    *,
+    top: float = 0.0,
+    bottom: float = 0.0,
+    left: float = 0.0,
+    right: float = 0.0,
+    constrain: bool = False,
+) -> list[float]:
+    """Inset a rectangle (usually the MediaBox) by margin values.
+
+    Margins are distances from the page edges (Acrobat semantics). With
+    ``constrain`` the original aspect ratio is preserved by adjusting the
+    bottom edge.
+    """
+    x0, y0, x1, y1 = (float(v) for v in media)
+    for v in (top, bottom, left, right):
+        if v < 0:
+            raise ValueError("Margins must be >= 0.")
+    nx0, ny0 = x0 + left, y0 + bottom
+    nx1, ny1 = x1 - right, y1 - top
+    if nx1 <= nx0 or ny1 <= ny0:
+        raise ValueError("Margins leave no page area - reduce the values.")
+    if constrain:
+        ratio = (x1 - x0) / (y1 - y0)
+        w, h = nx1 - nx0, ny1 - ny0
+        if w / h > ratio:          # too wide -> grow height (keep top edge)
+            new_h = w / ratio
+            ny0 = ny1 - new_h
+            if ny0 < y0:
+                ny0 = y0
+                ny1 = ny0 + (x1 - x0) / ratio
+        else:                      # too tall -> grow width (keep left edge)
+            new_w = h * ratio
+            nx1 = nx0 + new_w
+            if nx1 > x1:
+                nx1 = x1
+                nx0 = nx1 - (y1 - y0) * ratio
+    return [nx0, ny0, nx1, ny1]
+
+
+def _resize_rect(media: Sequence[float], rect: Sequence[float],
+                 width: float, height: float,
+                 center: bool, x_off: float, y_off: float) -> list[float]:
+    """Resize ``rect`` to width x height, centered in (or offset within) media."""
+    mx0, my0, mx1, my1 = (float(v) for v in media)
+    if center:
+        x = mx0 + ((mx1 - mx0) - width) / 2.0
+        y = my0 + ((my1 - my0) - height) / 2.0
+    else:
+        x = mx0 + x_off
+        y = my0 + y_off
+    return [x, y, x + width, y + height]
+
+
+def set_page_boxes(
+    input_path: str,
+    output_path: str,
+    *,
+    unit: str = "Millimeters (mm)",
+    apply_to: str = "CropBox",
+    top: float = 0.0,
+    bottom: float = 0.0,
+    left: float = 0.0,
+    right: float = 0.0,
+    constrain: bool = False,
+    remove_white_margins: bool = False,
+    page_size_mode: str = "none",       # none | fixed | custom
+    page_size_name: str = "None",
+    custom_width: float = 0.0,
+    custom_height: float = 0.0,
+    center: bool = True,
+    x_offset: float = 0.0,
+    y_offset: float = 0.0,
+    page_range: Optional[Sequence[int]] = None,
+    even_odd: str = "Even and Odd Pages",
+    progress: Progress = None,
+    status: Optional[Callable[[str], None]] = None,
+) -> dict:
+    """Acrobat-grade "Set Page Boxes": define a box by margin controls,
+    optionally resize it, for a page range with even/odd filtering.
+
+    Margin values are given in ``unit`` and are measured from the page
+    (MediaBox) edges, exactly like Adobe's dialog.
+    """
+    if apply_to not in BOX_NAMES:
+        raise ValueError(f"Unknown box '{apply_to}'.")
+    if even_odd not in EVEN_ODD_CHOICES:
+        raise ValueError(f"Unknown even/odd option '{even_odd}'.")
+    factor = BOX_UNIT_PT.get(unit)
+    if factor is None:
+        raise ValueError(f"Unknown unit '{unit}'.")
+
+    reader = PdfReader(input_path)
+    total = len(reader.pages)
+    idxs = _select_targets(total, page_range, even_odd)
+
+    # White-margin detection needs rendered pages (PyMuPDF, read-only).
+    content_rects: dict[int, list[float]] = {}
+    if remove_white_margins:
+        import pymupdf as _fitz
+
+        from .trim import _content_bbox_from_page
+
+        doc = _fitz.open(input_path)
+        try:
+            for i in idxs:
+                r = _content_bbox_from_page(doc[i], threshold=245, padding=0.0)
+                if r is not None:
+                    content_rects[i] = [r.x0, r.y0, r.x1, r.y1]
+        finally:
+            doc.close()
+
+    width = height = None
+    if page_size_mode == "fixed":
+        size = PAGE_SIZE_PRESETS.get(page_size_name)
+        if size is None:
+            raise ValueError(f"Unknown page size preset '{page_size_name}'.")
+        width, height = size
+    elif page_size_mode == "custom":
+        width = float(custom_width) * factor
+        height = float(custom_height) * factor
+        if width <= 0 or height <= 0:
+            raise ValueError("Custom width and height must be positive.")
+
+    writer = PdfWriter()
+    writer.clone_document_from_reader(reader)
+
+    cropped = None
+    for n, i in enumerate(idxs):
+        page = writer.pages[i]
+        media = _box_xyxy(page, "MediaBox")
+
+        if remove_white_margins and i in content_rects:
+            rect = list(content_rects[i])
+            # margins reported relative to the media edges (for the UI)
+            top = media[3] - rect[3]
+            bottom = rect[1] - media[1]
+            left = rect[0] - media[0]
+            right = media[2] - rect[2]
+        else:
+            t, b = top * factor, bottom * factor
+            l, r = left * factor, right * factor
+            rect = compute_box_rect(media, top=t, bottom=b, left=l, right=r,
+                                    constrain=constrain)
+
+        if width is not None and height is not None:
+            rect = _resize_rect(media, rect, width, height, center,
+                                x_offset * factor, y_offset * factor)
+
+        if apply_to == "MediaBox":
+            old_media = media
+            _set_box(page, "MediaBox", rect)
+            # keep dependent boxes inside the new page area
+            for other in ("CropBox", "TrimBox", "BleedBox", "ArtBox"):
+                ob = _box_xyxy(page, other)
+                clipped = [max(rect[0], ob[0]), max(rect[1], ob[1]),
+                           min(rect[2], ob[2]), min(rect[3], ob[3])]
+                if clipped[2] <= clipped[0] or clipped[3] <= clipped[1]:
+                    clipped = list(rect)
+                _set_box(page, other, clipped)
+        else:
+            _set_box(page, apply_to, rect)
+
+        if cropped is None:
+            cropped = (rect[2] - rect[0], rect[3] - rect[1])
+        if progress:
+            progress(n + 1, len(idxs))
+        if status and n == 0:
+            status(f"Setting {apply_to} on {len(idxs)} page(s)...")
+
+    with open(output_path, "wb") as fh:
+        writer.write(fh)
+
+    def _to_unit(v_pt: float) -> float:
+        return round(v_pt / factor, 3)
+
+    return {
+        "pages": len(idxs),
+        "output": output_path,
+        "apply_to": apply_to,
+        "cropped_size": (_to_unit(cropped[0]), _to_unit(cropped[1])) if cropped else None,
+        "unit": unit,
+    }

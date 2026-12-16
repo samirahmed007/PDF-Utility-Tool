@@ -9,11 +9,14 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFormLayout,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QRadioButton,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -32,12 +35,16 @@ from ..labels import (
     validate_rules,
 )
 from ..operations import (
+    BOX_NAMES,
+    BOX_UNIT_PT,
+    PAGE_SIZE_PRESETS,
     WATERMARK_POSITIONS,
     delete_pages,
     insert_blank_pages,
     insert_pdf_range,
     reorder_pages,
     rotate_pages,
+    set_page_boxes,
     watermark_text,
 )
 from ..trim import ANCHORS, TARGETS, TrimSpec, describe_sizes, trim_document, UNITS
@@ -553,8 +560,10 @@ class LabelsPanel(BasePanel):
 
     def _build(self):
         hint = QLabel(
-            "Custom page-label rules. \"Label After #\" numbers the pages after "
-            "End page continuing from that value (e.g. 1-10 as i-x, then 560, 561, ...)."
+            "Acrobat-style page labels. Edit the selected range with the big "
+            "\"Numbering\" controls below - Style, Prefix, Starting number, "
+            "\"Label after start number\" and After style - exactly like "
+            "Adobe's Page Labels dialog."
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
@@ -564,30 +573,99 @@ class LabelsPanel(BasePanel):
         self._layout.addWidget(self.input_row)
         self.input_row.fileChanged.connect(lambda _p: self._refresh_total())
 
-        opts = QHBoxLayout()
-        self.extend_check = QCheckBox("Extend numbering from preceding section")
-        self.only_selected_check = QCheckBox("Only change the listed ranges")
-        opts.addWidget(self.extend_check)
-        opts.addWidget(self.only_selected_check)
-        opts.addStretch()
-        self._layout.addLayout(opts)
+        # -- Numbering editor (mirrors the selected rule) ------------------
+        num_box = QGroupBox("Numbering")
+        form = QFormLayout(num_box)
 
-        info = QLabel("Rules (pages are 1-based):")
+        top_row = QHBoxLayout()
+        self.ed_style = QComboBox()
+        self.ed_style.addItems(list(STYLE_NAMES))
+        self.ed_style.setMinimumWidth(160)
+        self.ed_style.setToolTip(
+            "Label style for the selected range (Decimal, Lowercase Roman, ...)"
+        )
+        self.ed_style.currentIndexChanged.connect(self._store_editor)
+        top_row.addWidget(QLabel("Label style:"))
+        top_row.addWidget(self.ed_style, 1)
+
+        self.ed_prefix = QLineEdit()
+        self.ed_prefix.setPlaceholderText("e.g. A- or none")
+        self.ed_prefix.setMaxLength(12)
+        self.ed_prefix.setToolTip("Optional text placed before every label")
+        self.ed_prefix.textChanged.connect(self._store_editor)
+        top_row.addWidget(QLabel("Prefix:"))
+        top_row.addWidget(self.ed_prefix, 1)
+
+        self.ed_start = QSpinBox()
+        self.ed_start.setRange(-99999, 99999)
+        self.ed_start.setToolTip("Number of the first page of this range")
+        self.ed_start.valueChanged.connect(self._store_editor)
+        top_row.addWidget(QLabel("Starting number:"))
+        top_row.addWidget(self.ed_start)
+        form.addRow(top_row)
+
+        self.extend_check = QCheckBox("Extend numbering from preceding section")
+        self.extend_check.setToolTip(
+            "Keep counting from the previous range instead of restarting"
+        )
+        self.extend_check.toggled.connect(self._store_editor)
+        form.addRow(self.extend_check)
+
+        self.only_selected_check = QCheckBox("Only change the listed ranges")
+        self.only_selected_check.setToolTip(
+            "Pages outside the rules keep their original labels"
+        )
+        self.only_selected_check.toggled.connect(self._store_editor)
+        form.addRow(self.only_selected_check)
+
+        after_row = QHBoxLayout()
+        self.ed_label_after = QCheckBox("Label after start number")
+        self.ed_label_after.setToolTip(
+            "Pages after End page continue from this value "
+            "(e.g. 1-10 as i-x, then 560, 561, ...)"
+        )
+        self.ed_label_after.toggled.connect(self._store_editor)
+        after_row.addWidget(self.ed_label_after)
+        self.ed_sample = QSpinBox()
+        self.ed_sample.setRange(0, 99999)
+        self.ed_sample.setToolTip("Value used for the first page after End page")
+        self.ed_sample.valueChanged.connect(self._store_editor)
+        after_row.addWidget(QLabel("= "))
+        after_row.addWidget(self.ed_sample)
+        self.ed_after_style = QComboBox()
+        self.ed_after_style.addItems(list(STYLE_NAMES))
+        self.ed_after_style.setToolTip("Style used after the start number")
+        self.ed_after_style.currentIndexChanged.connect(self._store_editor)
+        after_row.addWidget(QLabel("After style:"))
+        after_row.addWidget(self.ed_after_style, 1)
+        after_row.addStretch()
+        form.addRow(after_row)
+
+        self.sample_label = QLabel("")
+        self.sample_label.setObjectName("hintLabel")
+        self.sample_label.setWordWrap(True)
+        form.addRow("Sample:", self.sample_label)
+
+        self._layout.addWidget(num_box)
+
+        info = QLabel("Ranges (one rule per row, pages are 1-based):")
         info.setStyleSheet("font-weight:600;")
         self._layout.addWidget(info)
 
         self.table = QTableWidget()
         self.table.setColumnCount(len(self.HEADERS))
         self.table.setHorizontalHeaderLabels(self.HEADERS)
-        self.table.setMinimumHeight(160)
+        self.table.setMinimumHeight(140)
         self.table.setToolTip(
-            "One rule per row. Leave 'Label After #' empty to keep normal "
+            "One range per row. Select a row to edit it with the Numbering "
+            "controls above. Leave 'Label After #' empty to keep normal "
             "numbering after the range."
         )
         header = self.table.horizontalHeader()
         from PyQt5.QtWidgets import QHeaderView
 
         header.setSectionResizeMode(QHeaderView.Stretch)
+        self.table.itemSelectionChanged.connect(self._load_editor)
         self._layout.addWidget(self.table)
 
         btns = QHBoxLayout()
@@ -626,8 +704,94 @@ class LabelsPanel(BasePanel):
         self.add_stretch()
 
         self._total = 0
+        self._editor_loading = False
         self.add_rule()
 
+    # -- numbering editor --------------------------------------------------
+    def _load_editor(self):
+        """Copy the selected table row into the big Numbering controls."""
+        row = self.table.currentRow()
+        enabled = row >= 0
+        for w in (self.ed_style, self.ed_prefix, self.ed_start,
+                  self.ed_label_after, self.ed_sample, self.ed_after_style,
+                  self.extend_check, self.only_selected_check):
+            w.setEnabled(enabled)
+        if not enabled:
+            return
+        self._editor_loading = True
+        try:
+            style_w = self.table.cellWidget(row, self.COL_STYLE)
+            if style_w is not None:
+                self.ed_style.setCurrentIndex(style_w.currentIndex())
+            self.ed_prefix.setText(self._cell_text(row, self.COL_PREFIX))
+            try:
+                self.ed_start.setValue(int(self._cell_text(row, self.COL_ST) or "1"))
+            except ValueError:
+                self.ed_start.setValue(1)
+            after_text = self._cell_text(row, self.COL_AFTER)
+            if after_text:
+                self.ed_label_after.setChecked(True)
+                try:
+                    self.ed_sample.setValue(int(after_text))
+                except ValueError:
+                    pass
+            else:
+                self.ed_label_after.setChecked(False)
+            after_style_w = self.table.cellWidget(row, self.COL_AFTER_STYLE)
+            if after_style_w is not None:
+                self.ed_after_style.setCurrentIndex(after_style_w.currentIndex())
+        finally:
+            self._editor_loading = False
+        self._refresh_sample()
+
+    def _store_editor(self, *_args):
+        """Write the Numbering controls back into the selected table row."""
+        if getattr(self, "_editor_loading", False):
+            return
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        style_w = self.table.cellWidget(row, self.COL_STYLE)
+        if style_w is not None:
+            style_w.blockSignals(True)
+            style_w.setCurrentIndex(self.ed_style.currentIndex())
+            style_w.blockSignals(False)
+        prefix_item = self.table.item(row, self.COL_PREFIX)
+        if prefix_item is not None:
+            prefix_item.setText(self.ed_prefix.text())
+        st_item = self.table.item(row, self.COL_ST)
+        if st_item is not None:
+            st_item.setText(str(self.ed_start.value()))
+        after_item = self.table.item(row, self.COL_AFTER)
+        if after_item is not None:
+            after_item.setText(
+                str(self.ed_sample.value()) if self.ed_label_after.isChecked()
+                else ""
+            )
+        after_style_w = self.table.cellWidget(row, self.COL_AFTER_STYLE)
+        if after_style_w is not None:
+            after_style_w.blockSignals(True)
+            after_style_w.setCurrentIndex(self.ed_after_style.currentIndex())
+            after_style_w.blockSignals(False)
+        self._refresh_sample()
+
+    def _refresh_sample(self):
+        """Static, file-free example of what the current settings produce."""
+        style = self.ed_style.currentText()
+        prefix = self.ed_prefix.text()
+        start = self.ed_start.value()
+        if self.ed_label_after.isChecked():
+            after = self.ed_sample.value()
+            after_style = self.ed_after_style.currentText()
+            self.sample_label.setText(
+                f"1 -> {prefix}{start} ({style}), ... then after End page: "
+                f"{after} ({after_style}), {after + 1}, ..."
+            )
+        else:
+            self.sample_label.setText(
+                f"1 -> {prefix}{start} ({style}), "
+                f"2 -> {prefix}{start + 1}, ..."
+            )
     # -- helpers -----------------------------------------------------------
     def _refresh_total(self):
         src = self.input_row.path
@@ -654,6 +818,7 @@ class LabelsPanel(BasePanel):
         self.table.setCellWidget(row, self.COL_STYLE, self._make_style_combo())
         self.table.setItem(row, self.COL_AFTER, QTableWidgetItem(""))
         self.table.setCellWidget(row, self.COL_AFTER_STYLE, self._make_style_combo())
+        self.table.selectRow(row)
 
     def remove_rule(self):
         rows = sorted({i.row() for i in self.table.selectedItems()}, reverse=True)
@@ -661,6 +826,10 @@ class LabelsPanel(BasePanel):
             rows = [self.table.currentRow()] if self.table.currentRow() >= 0 else []
         for row in rows:
             self.table.removeRow(row)
+        if self.table.rowCount():
+            self.table.selectRow(min(rows[0], self.table.rowCount() - 1))
+        else:
+            self.table.clearSelection()
 
     def _cell_text(self, row, col) -> str:
         item = self.table.item(row, col)
@@ -865,4 +1034,278 @@ class WatermarkPanel(BasePanel):
             ),
             title="Add Watermark",
             success_title="Watermark complete",
+        )
+
+
+class SetPageBoxesPanel(BasePanel):
+    """Adobe Acrobat 'Set Page Boxes' - set page boxes and change page size."""
+
+    name = "Set Page Boxes"
+    shortcut = "Ctrl+Alt+2"
+    uses_input = True
+
+    def _build(self):
+        self.input_row = FileInputRow()
+        self._layout.addWidget(self.input_row)
+        self.output_row = OutputRow(default_suffix="_boxes.pdf")
+        self._layout.addWidget(self.output_row)
+
+        box = QGroupBox("Page boxes")
+        lay = QFormLayout(box)
+        self.units = QComboBox()
+        for label, key in (
+            ("Inches", "Inches (in)"),
+            ("Millimeters", "Millimeters (mm)"),
+            ("Centimeters", "Centimeters (cm)"),
+            ("Points", "Points (pt)"),
+        ):
+            self.units.addItem(label, key)
+        self.units.currentIndexChanged.connect(self._units_changed)
+        lay.addRow("Units:", self.units)
+
+        self.apply_to = QComboBox()
+        for name in BOX_NAMES:
+            self.apply_to.addItem(name, name)
+        self.apply_to.setCurrentIndex(1)          # default: CropBox
+        self.apply_to.currentIndexChanged.connect(self._apply_to_changed)
+        lay.addRow("Apply to box:", self.apply_to)
+        self.box_summary = QLabel("")
+        self.box_summary.setObjectName("hintLabel")
+        self.box_summary.setWordWrap(True)
+        lay.addRow("", self.box_summary)
+        self._layout.addWidget(box)
+
+        box2 = QGroupBox("Margin controls")
+        lay2 = QFormLayout(box2)
+        self.top = QDoubleSpinBox(); self._setup_spin(self.top)
+        self.bottom = QDoubleSpinBox(); self._setup_spin(self.bottom)
+        self.left = QDoubleSpinBox(); self._setup_spin(self.left)
+        self.right = QDoubleSpinBox(); self._setup_spin(self.right)
+        lay2.addRow("Top:", self.top)
+        lay2.addRow("Bottom:", self.bottom)
+        lay2.addRow("Left:", self.left)
+        lay2.addRow("Right:", self.right)
+        self.constrain = QCheckBox("Constrain Proportions")
+        self.constrain.setToolTip(
+            "Keep the top/bottom and left/right margin ratios locked together"
+        )
+        self.top.valueChanged.connect(self._margins_changed)
+        self.bottom.valueChanged.connect(self._margins_changed)
+        self.left.valueChanged.connect(self._margins_changed)
+        self.right.valueChanged.connect(self._margins_changed)
+        self.constrain.stateChanged.connect(self._constrain_toggled)
+        lay2.addRow(self.constrain)
+        self.white_margins = QCheckBox("Remove White Margins")
+        self.white_margins.setToolTip(
+            "Crop each page to its visible content (auto-detects white borders)"
+        )
+        lay2.addRow(self.white_margins)
+        btns = QHBoxLayout()
+        b1 = QPushButton("Set To Zero"); b1.clicked.connect(self._zero)
+        b2 = QPushButton("Revert To Selection"); b2.clicked.connect(self._revert)
+        btns.addWidget(b1); btns.addWidget(b2); btns.addStretch()
+        lay2.addRow(btns)
+        self._layout.addWidget(box2)
+
+        box3 = QGroupBox("Change page size")
+        lay3 = QFormLayout(box3)
+        self.mode = QComboBox()
+        self.mode.addItem("None", "none")
+        self.mode.addItem("Fixed", "fixed")
+        self.mode.addItem("Custom", "custom")
+        lay3.addRow("Mode:", self.mode)
+        self.preset = QComboBox()
+        for pname in PAGE_SIZE_PRESETS:
+            self.preset.addItem(pname, pname)
+        lay3.addRow("Preset:", self.preset)
+        self.custom_w = QDoubleSpinBox(); self._setup_spin(self.custom_w)
+        self.custom_h = QDoubleSpinBox(); self._setup_spin(self.custom_h)
+        lay3.addRow("Width:", self.custom_w)
+        lay3.addRow("Height:", self.custom_h)
+        self.xcenter = QCheckBox("Center")
+        self.xcenter.setToolTip("Center the page content in the new page size")
+        lay3.addRow(self.xcenter)
+        self.xoff = QDoubleSpinBox(); self._setup_spin(self.xoff)
+        self.yoff = QDoubleSpinBox(); self._setup_spin(self.yoff)
+        lay3.addRow("X Offset:", self.xoff)
+        lay3.addRow("Y Offset:", self.yoff)
+        self._layout.addWidget(box3)
+
+        box4 = QGroupBox("Page range")
+        lay4 = QFormLayout(box4)
+        self.pr_all = QRadioButton("All")
+        self.pr_sel = QRadioButton("From-To")
+        self.pr_all.setChecked(True)
+        pr_row = QHBoxLayout()
+        pr_row.addWidget(self.pr_all)
+        pr_row.addWidget(self.pr_sel)
+        pr_row.addStretch()
+        lay4.addRow("Pages:", pr_row)
+        self.pr_start = QSpinBox(); self.pr_start.setRange(1, 99999)
+        self.pr_end = QSpinBox(); self.pr_end.setRange(1, 99999)
+        pr_row2 = QHBoxLayout()
+        pr_row2.addWidget(QLabel("From")); pr_row2.addWidget(self.pr_start)
+        pr_row2.addWidget(QLabel("To")); pr_row2.addWidget(self.pr_end)
+        pr_row2.addStretch()
+        lay4.addRow("", pr_row2)
+        self.even_odd = QComboBox()
+        self.even_odd.addItem("All Pages", "Even and Odd Pages")
+        self.even_odd.addItem("Even Pages", "Even Pages")
+        self.even_odd.addItem("Odd Pages", "Odd Pages")
+        lay4.addRow("Apply to:", self.even_odd)
+        self._layout.addWidget(box4)
+
+        self.add_stretch()
+
+        self.mode.currentIndexChanged.connect(self._mode_changed)
+        self._mode_changed()
+        self._units_changed()
+        self._apply_to_changed()
+
+    # -- helpers -----------------------------------------------------------
+    def _setup_spin(self, spin: QDoubleSpinBox):
+        spin.setRange(-9999.0, 9999.0)
+        spin.setDecimals(3)
+        spin.setSingleStep(0.1)
+
+    def _unit(self) -> str:
+        return self.units.currentData()
+
+    def _decimals(self) -> int:
+        return 3 if self._unit() == "pt" else 3
+
+    def _units_changed(self):
+        unit = self._unit()
+        suffix = {"Inches (in)": " in", "Millimeters (mm)": " mm",
+                  "Centimeters (cm)": " cm", "Points (pt)": " pt"}.get(unit, "")
+        for spin in (self.top, self.bottom, self.left, self.right,
+                     self.custom_w, self.custom_h, self.xoff, self.yoff):
+            spin.setSuffix(suffix)
+        self._apply_to_changed()
+
+    def _apply_to_changed(self):
+        name = self.apply_to.currentData()
+        src = self.input_path()
+        if not src or not os.path.exists(src):
+            self.box_summary.setText(
+                "Select a file to display the current box dimensions."
+            )
+            return
+        try:
+            import pymupdf as fitz
+
+            doc = fitz.open(src)
+            page = doc[0]
+            rect = getattr(page, name.lower())
+            conv = BOX_UNIT_PT[self._unit()]
+            suffix = {"Inches (in)": " in", "Millimeters (mm)": " mm",
+                      "Centimeters (cm)": " cm", "Points (pt)": " pt"}.get(
+                self._unit(), "")
+
+            def fmt(pt_value: float) -> str:
+                return f"{pt_value / conv:.3f}{suffix}"
+
+            self.box_summary.setText(
+                "Page 1 {name}: {w} x {h}, origin ({x}, {y})".format(
+                    name=name,
+                    w=fmt(rect.width), h=fmt(rect.height),
+                    x=fmt(rect.x0), y=fmt(rect.y0),
+                )
+            )
+            doc.close()
+        except Exception:
+            self.box_summary.setText("Could not read box dimensions.")
+
+    def _margins_changed(self, value: float):
+        if not self.constrain.isChecked():
+            return
+        sender = self.sender()
+        pairs = {self.top: self.bottom, self.bottom: self.top,
+                 self.left: self.right, self.right: self.left}
+        other = pairs.get(sender)
+        if other is None:
+            return
+        ratio = getattr(self, "_constrain_ratio", None)
+        if ratio is None:
+            return
+        other.blockSignals(True)
+        other.setValue(value * ratio)
+        other.blockSignals(False)
+
+    def _constrain_toggled(self, state: int):
+        if state:
+            base = self.top.value() or 1.0
+            self._constrain_ratio = (self.bottom.value() / base) if base else 1.0
+        else:
+            self._constrain_ratio = None
+
+    def _zero(self):
+        for spin in (self.top, self.bottom, self.left, self.right):
+            spin.setValue(0.0)
+
+    def _revert(self):
+        self._zero()
+        self.constrain.setChecked(False)
+        self._constrain_ratio = None
+
+    def _mode_changed(self):
+        mode = self.mode.currentData()
+        fixed = mode == "fixed"
+        custom = mode == "custom"
+        self.preset.setEnabled(fixed)
+        self.custom_w.setEnabled(custom)
+        self.custom_h.setEnabled(custom)
+        self.xcenter.setEnabled(fixed or custom)
+        self.xoff.setEnabled(fixed or custom)
+        self.yoff.setEnabled(fixed or custom)
+
+    # -- input handling ----------------------------------------------------
+    def set_input_path(self, path: str):
+        self.input_row.set_path(path)
+        self._apply_to_changed()
+
+    def input_path(self) -> str:
+        return self.input_row.path
+
+    # -- job ---------------------------------------------------------------
+    def collect_job(self) -> Job:
+        src = self.input_path()
+        self.require(src and os.path.isfile(src), "Please choose a valid input PDF.")
+        unit = self._unit()
+        apply_to = self.apply_to.currentData()
+        mode = self.mode.currentData()
+        if self.pr_all.isChecked():
+            page_range = None
+        else:
+            page_range = (self.pr_start.value(), self.pr_end.value())
+            self.require(
+                page_range[0] <= page_range[1],
+                "Page range: the From page must be lower than or equal to the To page.",
+            )
+        page_size_mode = mode
+        kwargs = dict(
+            unit=unit,
+            apply_to=apply_to,
+            top=self.top.value(),
+            bottom=self.bottom.value(),
+            left=self.left.value(),
+            right=self.right.value(),
+            constrain=self.constrain.isChecked(),
+            remove_white_margins=self.white_margins.isChecked(),
+            page_size_mode=page_size_mode,
+            page_size_name=self.preset.currentData() if mode == "fixed" else "",
+            custom_width=self.custom_w.value() if mode == "custom" else 0.0,
+            custom_height=self.custom_h.value() if mode == "custom" else 0.0,
+            center=self.xcenter.isChecked() and mode in ("fixed", "custom"),
+            x_offset=self.xoff.value(),
+            y_offset=self.yoff.value(),
+            page_range=page_range,
+            even_odd=self.even_odd.currentData(),
+        )
+        out = self.output_row.resolve(
+            src, os.path.splitext(os.path.basename(src))[0] + "_boxes.pdf"
+        )
+        return Job(
+            fn=set_page_boxes,
+            kwargs=dict(kwargs, input_path=src, output_path=out),
         )

@@ -5,7 +5,7 @@
 ; ============================================================================
 
 #define MyAppName "PDF Utility Tool"
-#define MyAppVersion "4.1.0"
+#define MyAppVersion "4.2.0"
 #define MyAppPublisher "Samir Uddin Ahmed"
 #define MyAppExeName "pdf_utility_tool.exe"
 #define ProjectRoot "."

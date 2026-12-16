@@ -60,7 +60,7 @@ def select_panel(window, class_name):
 # ---------------------------------------------------------------------------
 
 def test_window_title_and_version(window):
-    assert "4.1.0" in window.windowTitle()
+    assert "4.2.0" in window.windowTitle()
 
 
 def test_all_panels_navigate(window):

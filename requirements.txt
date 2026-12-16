@@ -1,4 +1,4 @@
-# PDF Utility Tool v4.1.0 - core dependencies
+# PDF Utility Tool v4.2.0 - core dependencies
 PyQt5>=5.15
 PyMuPDF>=1.24
 pypdf>=4.0

@@ -19,6 +19,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QProgressBar,
     QShortcut,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -42,6 +43,7 @@ from .panels_edit import (
     LabelsPanel,
     ReorderPanel,
     RotatePanel,
+    SetPageBoxesPanel,
     TrimPanel,
     WatermarkPanel,
 )
@@ -51,6 +53,7 @@ from .panels_organize import (
     MergePanel,
     SplitPanel,
 )
+from .preview import PdfPreviewPanel
 
 #: (sidebar category, panel class)
 NAVIGATION = [
@@ -67,6 +70,7 @@ NAVIGATION = [
         ReorderPanel,
         InsertPanel,
         LabelsPanel,
+        SetPageBoxesPanel,
         WatermarkPanel,
     ]),
     ("CONVERT", [
@@ -87,8 +91,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
-        self.resize(1040, 760)
-        self.setMinimumSize(880, 620)
+        self.resize(1360, 840)
+        self.setMinimumSize(1020, 640)
         try:
             from .. import resource_path
 
@@ -125,19 +129,47 @@ class MainWindow(QMainWindow):
         sub = QLabel("Professional PDF toolkit")
         sub.setObjectName("hintLabel")
         header.addWidget(sub)
+        self.sidebar_toggle = QPushButton("\u2630 Tools")
+        self.sidebar_toggle.setCheckable(True)
+        self.sidebar_toggle.setChecked(True)
+        self.sidebar_toggle.setToolTip("Show or hide the tools sidebar (F9)")
+        self.sidebar_toggle.toggled.connect(self._toggle_sidebar)
+        header.addWidget(self.sidebar_toggle)
+        self.preview_toggle = QPushButton("\u25c9 Preview")
+        self.preview_toggle.setCheckable(True)
+        self.preview_toggle.setChecked(True)
+        self.preview_toggle.setToolTip("Show or hide the PDF document preview (F10)")
+        self.preview_toggle.toggled.connect(self._toggle_preview)
+        header.addWidget(self.preview_toggle)
         root.addLayout(header)
 
-        # Body: sidebar + stack
+        # Body: [tools sidebar | workspace | PDF preview] in a splitter
         body = QHBoxLayout()
-        body.setSpacing(10)
+        body.setSpacing(0)
+
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
 
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(220)
-        body.addWidget(self.sidebar)
+        self.sidebar.setMinimumWidth(170)
+        self.sidebar.setMaximumWidth(340)
+        self.splitter.addWidget(self.sidebar)
 
         self.stack = QStackedWidget()
-        body.addWidget(self.stack, 1)
+        self.splitter.addWidget(self.stack)
+
+        self.preview = PdfPreviewPanel()
+        self.splitter.addWidget(self.preview)
+
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setStretchFactor(2, 0)
+        self.splitter.setCollapsible(0, True)
+        self.splitter.setCollapsible(1, False)
+        self.splitter.setCollapsible(2, True)
+        self.splitter.setSizes([220, 700, 420])
+        body.addWidget(self.splitter)
         root.addLayout(body, 1)
 
         # Populate navigation - every tool gets a dedicated jump shortcut:
@@ -212,6 +244,7 @@ class MainWindow(QMainWindow):
         if panel is not None:
             self.stack.setCurrentWidget(panel)
             self.status.setText(f"{panel.name} - ready")
+            self._sync_preview(panel)
 
     def current_panel(self):
         return self.stack.currentWidget()
@@ -252,9 +285,54 @@ class MainWindow(QMainWindow):
     def _init_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.run_current)
         QShortcut(QKeySequence("Ctrl+Enter"), self, activated=self.run_current)
+        QShortcut(QKeySequence("F9"), self,
+                  activated=lambda: self.sidebar_toggle.toggle())
+        QShortcut(QKeySequence("F10"), self,
+                  activated=lambda: self.preview_toggle.toggle())
+
+    # -- collapsible panels ----------------------------------------------
+    def _toggle_sidebar(self, on: bool):
+        sizes = self.splitter.sizes()
+        if on:
+            if getattr(self, "_sidebar_prev", None):
+                sizes[0] = self._sidebar_prev
+            else:
+                sizes[0] = 220
+        else:
+            self._sidebar_prev = sizes[0] or 220
+            sizes[0] = 0
+        self.splitter.setSizes(sizes)
+
+    def _toggle_preview(self, on: bool):
+        sizes = self.splitter.sizes()
+        if on:
+            if getattr(self, "_preview_prev", None):
+                sizes[2] = self._preview_prev
+            else:
+                sizes[2] = 420
+        else:
+            self._preview_prev = sizes[2] or 420
+            sizes[2] = 0
+        self.splitter.setSizes(sizes)
+
+    def _sync_preview(self, panel):
+        """Load the panel's current input file into the preview pane."""
+        path = ""
+        try:
+            if getattr(panel, "uses_input", True):
+                path = panel.input_path() or ""
+            if not path:
+                fl = getattr(panel, "file_list", None)
+                if fl is not None and fl.count():
+                    path = fl.item(0).text()
+        except Exception:
+            path = ""
+        self.preview.load(path)
 
     def _jump_named(self, class_name: str):
         """Select the panel with the given class name (jump shortcut)."""
+        if not self.sidebar_toggle.isChecked():
+            self.sidebar_toggle.setChecked(True)   # reveal the sidebar first
         for i in range(self.sidebar.count()):
             item = self.sidebar.item(i)
             if item.data(Qt.UserRole + 1) == class_name:

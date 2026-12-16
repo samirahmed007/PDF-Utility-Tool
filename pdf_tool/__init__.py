@@ -10,12 +10,12 @@ Core packages:
     converters  - PDF to HTML5 and PDF to DOCX structured converters
 """
 
-__version__ = "4.1.0"
+__version__ = "4.2.0"
 APP_NAME = "PDF Utility Tool"
 APP_TITLE = f"{APP_NAME} v{__version__}"
 DEVELOPER = "Samir Uddin Ahmed"
 CONTACT_EMAIL = "samirahmed007@gmail.com"
-RELEASE_DATE = "December 16, 2026"
+RELEASE_DATE = "December 15, 2026"
 
 import os as _os  # noqa: E402
 import sys as _sys  # noqa: E402
